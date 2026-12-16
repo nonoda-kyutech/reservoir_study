@@ -1,0 +1,4 @@
+{
+  "reservoir": {"type": "esn", "n_units": 300, "spectral_radius": 0.9, "input_scaling": 0.5, "include_input": true, "seed": 0},
+  "model": {"method": "prediction", "alpha": 1e-4, "washout": 10, "smooth_window": 1}
+}

@@ -1,0 +1,97 @@
+# reservoir_study
+
+リザバーコンピューティング（RC）で時系列の **分類** と **異常検知** を行うための Python ツールキットです。
+NumPy/SciPy のみで実装しており、可変長・多変量の時系列をミニバッチでベクトル化して処理します。
+
+## セットアップ
+
+```bash
+pip install -r requirements.txt      # または pip install -e .[dev]
+python -m pytest                      # テスト
+```
+
+データは初回実行時に自動ダウンロードされ、`./data`（環境変数 `RESERVOIR_DATA_DIR` で変更可）にキャッシュされます。
+
+| 用途 | データ | 取得元 |
+|---|---|---|
+| 分類 | UCR/UEA アーカイブ（既定: `JapaneseVowels`、12次元・可変長・9クラス） | timeseriesclassification.com |
+| 異常検知（系列単位） | UCR データを一クラス問題に変換（既定: `ECG5000`、多数派クラス=正常） | 同上 |
+| 異常検知（ストリーム） | NAB（既定: `realKnownCause/machine_temperature_system_failure.csv`） | github.com/numenta/NAB |
+| 動作確認 | 合成データ（波形分類 / 異常注入） | ローカル生成 |
+
+## 使い方
+
+### CLI
+
+```bash
+# 分類 (UCR/UEA)
+python -m reservoir classify --dataset JapaneseVowels
+
+# 異常検知: ECG5000 の正常クラスのみで学習し、テストで評価
+python -m reservoir anomaly --source ucr --dataset ECG5000
+
+# 異常検知: NAB ストリーム、設定の上書き
+python -m reservoir anomaly --source nab --set reservoir.n_units=500 --set model.smooth_window=20
+
+# JSON 設定ファイルを使う / 結果を保存
+python -m reservoir classify --config configs/classify_esn.json --output results/jv.json
+```
+
+### Python API
+
+```python
+from reservoir import build_classifier, build_detector
+from reservoir.data import load_ucr, load_ucr_anomaly
+
+X_tr, y_tr = load_ucr("JapaneseVowels", "train")
+X_te, y_te = load_ucr("JapaneseVowels", "test")
+clf = build_classifier({
+    "reservoir": {"type": "esn", "n_units": 300, "spectral_radius": 0.9, "seed": 0},
+    "model": {"representation": "last_mean", "alpha": 1.0},
+}).fit(X_tr, y_tr)
+print(clf.evaluate(X_te, y_te))
+
+ds = load_ucr_anomaly("ECG5000")            # 学習は正常系列のみ
+det = build_detector({"reservoir": {"type": "esn", "include_input": True},
+                      "model": {"method": "prediction"}}).fit(ds.X_train)
+scores = det.score_samples(ds.X_test)       # 大きいほど異常
+```
+
+## 設計
+
+```
+reservoir/
+├── data/            # .ts パーサ, UCR/UEA・NAB ローダ, 合成データ, 前処理
+├── reservoirs/      # リザバー本体（BaseReservoir を継承）とトポロジー生成
+├── readout.py       # リッジ回帰（逐次統計量の蓄積に対応）, ガウス（マハラノビス）スコア
+├── representations.py  # 可変長状態系列 → 固定長特徴（last / mean / last_mean / mean_std）
+├── tasks/
+│   ├── classification.py  # ReservoirClassifier
+│   └── anomaly.py         # ReservoirAnomalyDetector
+├── factory.py       # dict 設定からモデルを構築（CLI と最適化で共通）
+├── experiments.py   # データ読み込み + 学習 + 評価
+└── cli.py
+```
+
+* **分類**: リザバー状態系列 → 固定長表現 → 線形読み出し（one-hot リッジ回帰 or ロジスティック回帰）。
+* **異常検知**（学習は正常データのみ）:
+  * `prediction`: 読み出しで `horizon` 先の入力を予測し、予測誤差のマハラノビス距離をスコアにする。
+  * `state_mahalanobis`: 正常時のリザバー状態分布からのマハラノビス距離。
+  * `repr_mahalanobis`: 系列ごとの固定長表現の分布からの距離（系列単位のみ）。
+  * 閾値は正常学習データのスコア分位点（既定 99%）、またはラベル付き検証データで F1 最大となる値を選択。
+* **データ分割（異常検知）**: UCR は「学習=正常のみ / 検証=正常+異常（ラベルは閾値・ハイパーパラメータ選択にのみ使用）/ テスト」。
+  NAB は時系列順に「先頭15%（NAB の probationary 期間）=学習 / 次の35%=検証 / 残り=テスト」。
+
+## 実装済みのリザバー機能
+
+| 機能 | 設定 | 参考文献 |
+|---|---|---|
+| Echo State Network | `type: esn` | Jaeger (2001); Lukoševičius (2012) |
+
+## ベースライン結果（既定設定, seed=0）
+
+| タスク | データ | 指標 |
+|---|---|---|
+| 分類 | JapaneseVowels | test accuracy 0.978 |
+| 異常検知 | ECG5000 | test ROC-AUC 0.895 / PR-AUC 0.771 |
+| 異常検知 | NAB machine_temperature (`smooth_window=20`) | test ROC-AUC 0.830 |
