@@ -6,7 +6,7 @@ NumPy/SciPy のみで実装しており、可変長・多変量の時系列を�
 ## セットアップ
 
 ```bash
-pip install -r requirements.txt      # または pip install -e .[dev]
+pip install -r requirements.txt      # または pip install -e .[dev]（Optuna を含む）
 python -m pytest                      # テスト
 ```
 
@@ -36,6 +36,34 @@ python -m reservoir anomaly --source nab --set reservoir.n_units=500 --set model
 # JSON 設定ファイルを使う / 結果を保存
 python -m reservoir classify --config configs/classify_esn.json --output results/jv.json
 ```
+
+### Optuna によるハイパーパラメータ最適化
+
+```bash
+# 分類: 学習データ内の層化3分割CVで精度を最大化 → 最良設定でテスト評価
+python -m reservoir optimize classify --dataset JapaneseVowels --n-trials 100
+
+# 異常検知: 正常データのみで学習し、ラベル付き検証データの PR-AUC を最大化
+python -m reservoir optimize anomaly --source ucr --dataset ECG5000 \
+    --metric pr_auc --reservoirs esn,dts_esn --save-config results/best_ecg.json
+
+# 探索の制限・固定、途中再開可能なストレージ
+python -m reservoir optimize anomaly --source nab --units 200,300 --no-ip \
+    --fix reservoir.spectral_radius=0.9 --storage sqlite:///results/nab.db --study-name nab
+
+# 得られた設定はそのまま再利用できる
+python -m reservoir anomaly --source ucr --dataset ECG5000 --config results/best_ecg.json
+```
+
+* **評価データの扱い**: 最適化中にテストデータは一切使用しません。分類は学習データの交差検証、
+  異常検知は「正常データで学習 → ラベル付き検証データで評価」（UCR: 検証分割 / NAB: 検証区間）。
+* **探索空間**（define-by-run）: リザバー種別（`esn` / `dts_esn` / `ngrc` / `deep_esn`）、ユニット数、スペクトル半径、
+  入力・バイアススケール、漏れ率（DTS-ESN は `leak_max` と `leak_min` 比）、トポロジー（random / SCR / CRJ と π 符号入力）、
+  IP の有無と `ip_std`・`ip_lr`、NG-RC の `delays`・`stride`・`order`、Deep ESN の層数・層毎の漏れ率減衰・層間スケール、
+  双方向化の有無、分類表現（モデル空間の PCA 次元を含む）とリッジ係数、異常スコア方式・washout・平滑化窓・共分散縮小。
+* **サンプラ / 枝刈り**: 多変量 TPE（seed 固定）+ MedianPruner（分類では fold ごとに中間値を報告）。
+  不正な組み合わせ（例: NG-RC の特徴次元過大）は自動的に枝刈りされます。
+* Python からは `reservoir.optimize.optimize(task, data, n_trials=..., space=SearchSpace(...))` が `(study, best_config)` を返します。
 
 ### Python API
 
@@ -70,6 +98,7 @@ reservoir/
 │   └── anomaly.py         # ReservoirAnomalyDetector
 ├── factory.py       # dict 設定からモデルを構築（CLI と最適化で共通）
 ├── experiments.py   # データ読み込み + 学習 + 評価
+├── optimize.py      # Optuna によるハイパーパラメータ最適化
 └── cli.py
 ```
 
@@ -95,6 +124,7 @@ reservoir/
 | 双方向リザバー | `type: bidirectional` + 内側の `reservoir` 設定（`share_weights`）。非因果のため時点ごとの異常スコアには使用不可（自動チェック） | Bianchi et al., IEEE TNNLS 32(5) (2021) |
 | リザバーモデル空間表現 | `model.representation: model_space`（`representation_kwargs`: `n_components`, `ridge`） | 同上 |
 | 構造化リザバー（DLR / DLRB / SCR / CRJ） | ESN 系の `topology`: `dlr`/`dlrb`/`scr`/`crj`, `topology_kwargs`（`jump_size`, `jump_ratio`, `feedback_ratio`）, `input_weights`: `pi_sign`/`random_sign` | Rodan & Tiňo, IEEE TNN 22(1) (2011); Neural Computation 24(7) (2012) |
+| ハイパーパラメータ最適化 | `python -m reservoir optimize ...` / `reservoir.optimize` | Akiba et al., "Optuna", KDD (2019); Bergstra et al., TPE, NeurIPS (2011) |
 
 ## ベースライン結果（既定設定, seed=0）
 
