@@ -88,6 +88,7 @@ reservoir/
 |---|---|---|
 | Echo State Network | `type: esn` | Jaeger (2001); Lukoševičius (2012) |
 | 漏れ率（Leaky-integrator ESN） | `esn` の `leak_rate`（スカラー or ニューロン毎の配列, 0<a≤1） | Jaeger et al., Neural Networks 20(3) (2007) |
+| DTS-ESN（多様な時間スケール） | `type: dts_esn`（`leak_min`, `leak_max`, `leak_distribution`: `loguniform`/`uniform`） | Tanaka et al., Phys. Rev. Research 4, L032014 (2022) |
 
 ## ベースライン結果（既定設定, seed=0）
 
@@ -105,3 +106,12 @@ reservoir/
 | 0.5 | 0.986 | **0.973** | 0.480 |
 | 0.2 | 0.986 | 0.969 | 0.655 |
 | 0.1 | 0.978 | 0.967 | 0.660 |
+
+### DTS-ESN の効果（`reservoir.type=dts_esn`, `leak_max=1.0`）
+
+| leak_min | JapaneseVowels acc | ECG5000 ROC-AUC | NAB ROC-AUC (`smooth_window=20`) | 合成 (`last`) acc |
+|---|---|---|---|---|
+| 0.01 | 0.981 | 0.975 | 0.761 | **0.705** |
+| 0.05 | 0.981 | **0.980** | **0.865** | 0.660 |
+| 0.1 | 0.981 | 0.974 | 0.839 | 0.565 |
+| (参考) ESN leak_rate=0.5 | 0.986 | 0.973 | 0.843 | 0.480 |
