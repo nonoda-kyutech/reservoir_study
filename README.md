@@ -94,6 +94,7 @@ reservoir/
 | Deep ESN（多層リザバー） | `type: deep_esn`（`n_layers`, 層毎リスト可: `n_units`/`spectral_radius`/`leak_rate`/`leak_min`/`leak_max`, `inter_scaling`, `layer_type`: `esn`/`dts_esn`, `output_layers`） | Gallicchio, Micheli, Pedrelli, Neurocomputing 268 (2017) |
 | 双方向リザバー | `type: bidirectional` + 内側の `reservoir` 設定（`share_weights`）。非因果のため時点ごとの異常スコアには使用不可（自動チェック） | Bianchi et al., IEEE TNNLS 32(5) (2021) |
 | リザバーモデル空間表現 | `model.representation: model_space`（`representation_kwargs`: `n_components`, `ridge`） | 同上 |
+| 構造化リザバー（DLR / DLRB / SCR / CRJ） | ESN 系の `topology`: `dlr`/`dlrb`/`scr`/`crj`, `topology_kwargs`（`jump_size`, `jump_ratio`, `feedback_ratio`）, `input_weights`: `pi_sign`/`random_sign` | Rodan & Tiňo, IEEE TNN 22(1) (2011); Neural Computation 24(7) (2012) |
 
 ## ベースライン結果（既定設定, seed=0）
 
@@ -171,3 +172,16 @@ IP は分類では改善しましたが、異常検知では他のハイパー�
 | 双方向 + `model_space` (D_r=20) | 0.870 | – |
 
 モデル空間表現は PCA 次元 `n_components` に敏感です（JapaneseVowels は系列長 7〜29 と短いため、D_r が小さいと情報が不足）。
+
+### 構造化リザバーの結果（300ユニット, leak 0.5, input_scaling 0.3）
+
+| トポロジー / 入力重み | JapaneseVowels acc | ECG5000 ROC-AUC | NAB ROC-AUC |
+|---|---|---|---|
+| random / uniform | 0.981 | **0.963** | **0.842** |
+| SCR / uniform | 0.978 | 0.937 | 0.831 |
+| SCR / pi_sign（完全に決定論的） | 0.981 | 0.953 | 0.834 |
+| CRJ / uniform | 0.978 | 0.952 | 0.838 |
+| CRJ / pi_sign（完全に決定論的） | 0.978 | 0.944 | 0.834 |
+| DLRB / pi_sign | **0.984** | 0.934 | 0.812 |
+
+論文の主張どおり、乱数を一切使わない単純な構造（SCR/CRJ + π 符号入力）でもランダムリザバーに近い性能が得られます。
