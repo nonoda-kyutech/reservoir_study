@@ -61,11 +61,17 @@ class ReservoirAnomalyDetector:
         smooth_window: int = 1,
         shrinkage: float = 1e-2,
         representation: str = "mean",
+        representation_kwargs: dict | None = None,
         scale_inputs: bool = True,
         threshold_quantile: float = 0.99,
     ):
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}")
+        if method != "repr_mahalanobis" and not getattr(reservoir, "causal", True):
+            raise ValueError(
+                f"method {method!r} scores individual time steps and needs a causal reservoir; "
+                "use method='repr_mahalanobis' with non-causal (e.g. bidirectional) reservoirs"
+            )
         self.reservoir = reservoir
         self.method = method
         self.alpha = alpha
@@ -75,6 +81,7 @@ class ReservoirAnomalyDetector:
         self.smooth_window = int(smooth_window)
         self.shrinkage = shrinkage
         self.representation = representation
+        self.representation_kwargs = representation_kwargs or {}
         self.scale_inputs = scale_inputs
         self.threshold_quantile = threshold_quantile
 
@@ -123,7 +130,9 @@ class ReservoirAnomalyDetector:
                         self.scorer_.partial_fit(st[self.washout :])
             self.scorer_.finalize()
         else:
-            self.rep_ = build_representation(self.representation, washout=self.washout)
+            self.rep_ = build_representation(
+                self.representation, washout=self.washout, **self.representation_kwargs
+            )
             if self.rep_.requires_fit:
                 self.rep_.fit(self.reservoir.transform(seqs))
             self.scorer_ = GaussianScorer(self.shrinkage).fit(self._repr(seqs))

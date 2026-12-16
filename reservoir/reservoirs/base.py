@@ -18,6 +18,8 @@ from ..utils import as_sequences, iter_chunks, pad_batch, unpad
 class BaseReservoir:
     #: Number of sequences processed per vectorised batch.
     batch_size: int = 256
+    #: False if the state at time t depends on future inputs (e.g. bidirectional).
+    causal: bool = True
 
     def __init__(self, seed=None):
         self.seed = seed

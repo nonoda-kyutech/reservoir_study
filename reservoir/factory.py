@@ -34,8 +34,11 @@ DEFAULT_DETECTOR_CONFIG = {
 
 
 def build_reservoir(cfg: dict):
+    """Build a reservoir; wrappers (``bidirectional``) take a nested ``reservoir`` config."""
     cfg = dict(cfg)
     kind = cfg.pop("type", "esn")
+    if isinstance(cfg.get("reservoir"), dict):
+        cfg["reservoir"] = build_reservoir(cfg["reservoir"])
     if kind not in RESERVOIRS:
         raise ValueError(f"Unknown reservoir type {kind!r}; choose from {sorted(RESERVOIRS)}")
     return RESERVOIRS[kind](**cfg)
