@@ -26,7 +26,13 @@ def _parse_value(text: str):
 
 
 def load_config(path: str | None, overrides: list[str], default: dict) -> dict:
-    config = merge_config(default, json.loads(Path(path).read_text()) if path else {})
+    user = json.loads(Path(path).read_text()) if path else {}
+    base = default
+    user_type = user.get("reservoir", {}).get("type")
+    if user_type and user_type != default["reservoir"].get("type"):
+        # a different reservoir type does not inherit the default reservoir kwargs
+        base = {**default, "reservoir": {}}
+    config = merge_config(base, user)
     for item in overrides or []:
         key, _, value = item.partition("=")
         set_dotted(config, key.strip(), _parse_value(value.strip()))
