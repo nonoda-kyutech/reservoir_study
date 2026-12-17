@@ -64,7 +64,7 @@ reservoir/
 ├── data/            # .ts パーサ, UCR/UEA・NAB ローダ, 合成データ, 前処理
 ├── reservoirs/      # リザバー本体（BaseReservoir を継承）とトポロジー生成
 ├── readout.py       # リッジ回帰（逐次統計量の蓄積に対応）, ガウス（マハラノビス）スコア
-├── representations.py  # 可変長状態系列 → 固定長特徴（last / mean / last_mean / mean_std）
+├── representations.py  # 可変長状態系列 → 固定長特徴（last / mean / last_mean / mean_std / model_space）
 ├── tasks/
 │   ├── classification.py  # ReservoirClassifier
 │   └── anomaly.py         # ReservoirAnomalyDetector
@@ -92,6 +92,8 @@ reservoir/
 | NG-RC（次世代RC / 非線形ベクトル自己回帰） | `type: ngrc`（`delays`, `stride`, `order`, `include_constant`） | Gauthier et al., Nature Communications 12, 5564 (2021) |
 | IP（Intrinsic Plasticity, tanh 用） | ESN 系の `intrinsic_plasticity: true`（`ip_mean`, `ip_std`, `ip_lr`, `ip_epochs`, `ip_max_sequences`） | Schrauwen et al., Neurocomputing 71 (2008) |
 | Deep ESN（多層リザバー） | `type: deep_esn`（`n_layers`, 層毎リスト可: `n_units`/`spectral_radius`/`leak_rate`/`leak_min`/`leak_max`, `inter_scaling`, `layer_type`: `esn`/`dts_esn`, `output_layers`） | Gallicchio, Micheli, Pedrelli, Neurocomputing 268 (2017) |
+| 双方向リザバー | `type: bidirectional` + 内側の `reservoir` 設定（`share_weights`）。非因果のため時点ごとの異常スコアには使用不可（自動チェック） | Bianchi et al., IEEE TNNLS 32(5) (2021) |
+| リザバーモデル空間表現 | `model.representation: model_space`（`representation_kwargs`: `n_components`, `ridge`） | 同上 |
 
 ## ベースライン結果（既定設定, seed=0）
 
@@ -157,3 +159,15 @@ IP は分類では改善しましたが、異常検知では他のハイパー�
 
 同じ総ユニット数では、手動設定の Deep ESN は単層の ESN / DTS-ESN を上回りませんでした（ECG5000: 単層 DTS-ESN 0.980）。
 層数・層毎の漏れ率・層間スケールは相互作用が強いため、Optuna での同時最適化を前提とした機能です。
+
+### 双方向リザバー / モデル空間表現の結果（ESN 300ユニット, leak 0.5）
+
+| 設定 | JapaneseVowels acc | ECG5000 ROC-AUC (`repr_mahalanobis`) |
+|---|---|---|
+| 単方向 + `last_mean` / `mean` | 0.986 | **0.993** |
+| 双方向 + `last_mean` / `mean` | 0.986 | 0.991 |
+| 単方向 + `model_space` (D_r=50) | 0.981 | 0.986 |
+| 双方向 + `model_space` (D_r=50, `configs/classify_bidirectional_model_space.json`) | 0.984 | 0.992 |
+| 双方向 + `model_space` (D_r=20) | 0.870 | – |
+
+モデル空間表現は PCA 次元 `n_components` に敏感です（JapaneseVowels は系列長 7〜29 と短いため、D_r が小さいと情報が不足）。

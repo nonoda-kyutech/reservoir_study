@@ -1,0 +1,7 @@
+{
+  "reservoir": {
+    "type": "bidirectional",
+    "reservoir": {"type": "esn", "n_units": 300, "leak_rate": 0.5, "spectral_radius": 0.9, "seed": 0}
+  },
+  "model": {"representation": "model_space", "representation_kwargs": {"n_components": 50, "ridge": 1.0}, "alpha": 1.0}
+}
