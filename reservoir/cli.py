@@ -9,6 +9,9 @@ Examples::
 
     # Optuna hyper-parameter optimisation, then evaluation of the best config
     python -m reservoir optimize classify --dataset JapaneseVowels --n-trials 100
+    # NAB: tune on several series (macro-averaged validation metric), keep others held out
+    python -m reservoir optimize anomaly --source nab_suite --dataset realKnownCause \
+        --holdout realAdExchange --n-trials 60
     python -m reservoir optimize anomaly --source ucr --dataset ECG5000 \
         --reservoirs esn,dts_esn --metric pr_auc --save-config results/best.json
 """
@@ -22,6 +25,13 @@ from pathlib import Path
 
 from .experiments import load_anomaly_data, load_classification_data, run_anomaly, run_classification
 from .factory import DEFAULT_CLASSIFIER_CONFIG, DEFAULT_DETECTOR_CONFIG, merge_config, set_dotted
+
+
+DATASET_HELP = (
+    "UCR dataset (default ECG5000), NAB series path for --source nab, or for --source nab_suite "
+    "comma separated NAB categories/series used for tuning (default realKnownCause)"
+)
+HOLDOUT_HELP = "nab_suite only: NAB categories/series held out from tuning (e.g. realAdExchange)"
 
 
 def _parse_value(text: str):
@@ -66,16 +76,18 @@ def build_parser() -> argparse.ArgumentParser:
     _common(c)
 
     a = sub.add_parser("anomaly", help="anomaly detection (trained on normal data only)")
-    a.add_argument("--source", default="ucr", choices=["ucr", "nab", "synthetic", "synthetic_stream"])
-    a.add_argument("--dataset", default=None, help="UCR dataset (default ECG5000) or NAB series path")
+    a.add_argument("--source", default="ucr", choices=["ucr", "nab", "nab_suite", "synthetic", "synthetic_stream", "synthetic_suite"])
+    a.add_argument("--dataset", default=None, help=DATASET_HELP)
+    a.add_argument("--holdout", default=None, help=HOLDOUT_HELP)
     a.add_argument("--normal-class", default=None, help="UCR class treated as normal (default: majority)")
     _common(a)
 
     o = sub.add_parser("optimize", help="Optuna hyper-parameter optimisation")
     o.add_argument("task", choices=["classify", "anomaly"])
     o.add_argument("--source", default="ucr",
-                   choices=["ucr", "nab", "synthetic", "synthetic_stream"])
-    o.add_argument("--dataset", default=None)
+                   choices=["ucr", "nab", "nab_suite", "synthetic", "synthetic_stream", "synthetic_suite"])
+    o.add_argument("--dataset", default=None, help=DATASET_HELP)
+    o.add_argument("--holdout", default=None, help=HOLDOUT_HELP)
     o.add_argument("--normal-class", default=None)
     o.add_argument("--n-trials", type=int, default=50)
     o.add_argument("--timeout", type=float, default=None, help="seconds")
@@ -119,12 +131,14 @@ def run_optimize(args) -> dict:
         data = load_classification_data(args.source, args.dataset or "JapaneseVowels", seed=args.seed)
         task = "classification"
     else:
-        data = load_anomaly_data(args.source, args.dataset, args.normal_class, seed=args.seed)
+        data = load_anomaly_data(args.source, args.dataset, args.normal_class, seed=args.seed,
+                                 holdout=getattr(args, "holdout", None))
         task = "anomaly"
 
     def log(study, trial):
         best = study.best_value if any(t.state.name == "COMPLETE" for t in study.trials) else float("nan")
-        value = "pruned" if trial.value is None else f"{trial.value:.4f}"
+        # pruned trials keep their last intermediate value, so check the state
+        value = f"{trial.value:.4f}" if trial.state.name == "COMPLETE" else trial.state.name.lower()
         print(f"[trial {trial.number:4d}] {value:>8}  best={best:.4f}  "
               f"type={trial.params.get('reservoir_type', '-')}", file=sys.stderr, flush=True)
 
@@ -159,7 +173,8 @@ def main(argv=None):
         result = run_classification(config, data)
     else:
         config = load_config(args.config, args.set, DEFAULT_DETECTOR_CONFIG)
-        data = load_anomaly_data(args.source, args.dataset, args.normal_class, seed=args.seed)
+        data = load_anomaly_data(args.source, args.dataset, args.normal_class, seed=args.seed,
+                                 holdout=getattr(args, "holdout", None))
         result = run_anomaly(config, data)
     if args.command != "optimize":
         payload = {"config": config, "result": result}

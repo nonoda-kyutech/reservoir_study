@@ -16,7 +16,7 @@ python -m pytest                      # テスト
 |---|---|---|
 | 分類 | UCR/UEA アーカイブ（既定: `JapaneseVowels`、12次元・可変長・9クラス） | timeseriesclassification.com |
 | 異常検知（系列単位） | UCR データを一クラス問題に変換（既定: `ECG5000`、多数派クラス=正常） | 同上 |
-| 異常検知（ストリーム） | NAB（既定: `realKnownCause/machine_temperature_system_failure.csv`） | github.com/numenta/NAB |
+| 異常検知（ストリーム） | NAB 単一系列（既定: `realKnownCause/machine_temperature_system_failure.csv`）または複数系列スイート（`--source nab_suite`） | github.com/numenta/NAB |
 | 動作確認 | 合成データ（波形分類 / 異常注入） | ローカル生成 |
 
 ## 使い方
@@ -30,7 +30,10 @@ python -m reservoir classify --dataset JapaneseVowels
 # 異常検知: ECG5000 の正常クラスのみで学習し、テストで評価
 python -m reservoir anomaly --source ucr --dataset ECG5000
 
-# 異常検知: NAB ストリーム、設定の上書き
+# 異常検知: NAB 複数系列（realKnownCause 7系列で評価、realAdExchange 6系列はホールドアウト）
+python -m reservoir anomaly --source nab_suite --dataset realKnownCause --holdout realAdExchange
+
+# 異常検知: NAB 単一ストリーム、設定の上書き
 python -m reservoir anomaly --source nab --set reservoir.n_units=500 --set model.smooth_window=20
 
 # JSON 設定ファイルを使う / 結果を保存
@@ -113,6 +116,13 @@ reservoir/
   ただし学習区間内にラベル付き異常窓がある系列もあるため（machine_temperature では学習区間の16.7%）、
   学習には異常窓を除いた連続した正常区間（`AnomalyStream.normal_train_segments()`）のみを用います。
   スコアは連続したストリーム全体に対して計算します。
+* **NAB 複数系列スイート**（`--source nab_suite`）: 系列ごとに同じハイパーパラメータで別々のモデルを学習し、
+  指標は系列ごとに計算してから **系列平均（マクロ平均）** します。
+  * チューニング系列（`--dataset`、既定 `realKnownCause`）: 検証区間で選択（検証区間に異常がない系列は目的関数から除外）、テスト区間で評価。
+  * ホールドアウト系列（`--holdout`）: 最適化には一切使わず、学習区間以降の全体を評価。閾値は正常学習データのスコア分位点のみで決め、
+    評価部分のラベルは使いません（学習区間のラベルは他の系列と同様に、異常窓を学習データから除くためだけに使用）。
+  * カテゴリ名（`realKnownCause`, `realAWSCloudwatch`, `realAdExchange`, `realTraffic`, `realTweets`）と
+    個別系列（`realKnownCause/nyc_taxi.csv`）をカンマ区切りで混在指定できます。
 
 ## 実装済みのリザバー機能
 
