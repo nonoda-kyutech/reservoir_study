@@ -224,7 +224,8 @@ def _sample_config(trial, task, space, fixed, data=None):
         if bidir:
             res.pop("include_input", None)
             res = {"type": "bidirectional", "reservoir": res}
-        min_length = data.train_end if stream else min(len(x) for x in data.X_train)
+        min_length = (min(len(x) for x in data.normal_train_segments()) if stream
+                      else min(len(x) for x in data.X_train))
         model = suggest_detector_model(trial, kind, space, stream, min_length, not bidir, _ngrc_warmup(res))
         config = {"reservoir": res, "model": model}
     return _apply_fixed(config, fixed or {})
@@ -318,7 +319,7 @@ def anomaly_objective(
         try:
             det = build_detector(config)
             if stream:
-                det.fit([data.train])
+                det.fit(data.normal_train_segments())
                 scores = det.score_stream(data.values)
                 val = data.segment("val")
                 labels, scores = data.labels[val], scores[val]

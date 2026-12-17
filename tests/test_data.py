@@ -54,3 +54,16 @@ def test_windows_to_labels():
     ts = np.array(["2020-01-01 00:00:00", "2020-01-01 01:00:00", "2020-01-01 02:00:00"])
     labels = windows_to_labels(ts, [["2020-01-01 00:30:00", "2020-01-01 01:30:00"]])
     assert list(labels) == [0, 1, 0]
+
+
+def test_normal_train_segments_exclude_anomalies():
+    from reservoir.data import AnomalyStream
+
+    labels = np.zeros(300, dtype=int)
+    labels[100:120] = 1  # anomaly inside the training period
+    labels[250:260] = 1
+    values = np.arange(300.0)[:, None]
+    s = AnomalyStream(values, labels, np.arange(300), train_end=200, val_end=250)
+    segs = s.normal_train_segments(min_length=50)
+    assert [len(x) for x in segs] == [100, 80]
+    assert all(labels[int(x[0, 0]) : int(x[-1, 0]) + 1].sum() == 0 for x in segs)

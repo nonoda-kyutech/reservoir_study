@@ -72,7 +72,7 @@ def run_anomaly(config: dict, data: AnomalyDataset | AnomalyStream) -> dict:
     t0 = time.perf_counter()
     det = build_detector(config)
     if isinstance(data, AnomalyStream):
-        det.fit([data.train])
+        det.fit(data.normal_train_segments())
         scores = det.score_stream(data.values)
         val, test = data.segment("val"), data.segment("test")
         _, thr = best_f1_threshold(data.labels[val], scores[val])
