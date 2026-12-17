@@ -1,0 +1,4 @@
+{
+  "reservoir": {"type": "ngrc", "delays": 8, "stride": 3, "order": 2},
+  "model": {"method": "repr_mahalanobis", "representation": "mean", "washout": 21}
+}

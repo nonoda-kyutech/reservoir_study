@@ -60,3 +60,14 @@ def test_cli_synthetic(tmp_path, capsys):
     assert payload["config"]["reservoir"]["n_units"] == 50
     assert "accuracy" in payload["result"]["test"]
     main(["anomaly", "--source", "synthetic_stream", "--set", "reservoir.n_units=50"])
+
+
+def test_config_file_with_other_reservoir_type(tmp_path):
+    from reservoir.cli import load_config
+    from reservoir.factory import DEFAULT_DETECTOR_CONFIG
+
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"reservoir": {"type": "ngrc", "delays": 3}}))
+    cfg = load_config(str(cfg_file), ["model.washout=2"], DEFAULT_DETECTOR_CONFIG)
+    assert cfg["reservoir"] == {"type": "ngrc", "delays": 3}
+    assert cfg["model"]["washout"] == 2 and cfg["model"]["method"] == "prediction"

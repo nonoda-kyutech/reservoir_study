@@ -89,6 +89,7 @@ reservoir/
 | Echo State Network | `type: esn` | Jaeger (2001); Lukoševičius (2012) |
 | 漏れ率（Leaky-integrator ESN） | `esn` の `leak_rate`（スカラー or ニューロン毎の配列, 0<a≤1） | Jaeger et al., Neural Networks 20(3) (2007) |
 | DTS-ESN（多様な時間スケール） | `type: dts_esn`（`leak_min`, `leak_max`, `leak_distribution`: `loguniform`/`uniform`） | Tanaka et al., Phys. Rev. Research 4, L032014 (2022) |
+| NG-RC（次世代RC / 非線形ベクトル自己回帰） | `type: ngrc`（`delays`, `stride`, `order`, `include_constant`） | Gauthier et al., Nature Communications 12, 5564 (2021) |
 
 ## ベースライン結果（既定設定, seed=0）
 
@@ -115,3 +116,16 @@ reservoir/
 | 0.05 | 0.981 | **0.980** | **0.865** | 0.660 |
 | 0.1 | 0.981 | 0.974 | 0.839 | 0.565 |
 | (参考) ESN leak_rate=0.5 | 0.986 | 0.973 | 0.843 | 0.480 |
+
+### NG-RC の結果
+
+| 設定 | タスク | 結果 |
+|---|---|---|
+| k=2, s=1, `mean_std` 表現, alpha=10 | JapaneseVowels | acc **0.989** |
+| k=8, s=3, `prediction` | ECG5000 | ROC-AUC 0.806 |
+| k=8, s=3, `state_mahalanobis` | ECG5000 | ROC-AUC 0.946 |
+| k=8, s=3, `repr_mahalanobis`（`configs/anomaly_ngrc_ecg.json`） | ECG5000 | ROC-AUC **0.992** |
+| k=4, s=1, `prediction`, `smooth_window=20` | NAB | ROC-AUC 0.774 |
+
+NG-RC の記憶長は `(delays-1)*stride` ステップに限られるため、1ステップ先予測誤差による異常検知は
+周期内の位置を必要とする ECG では弱い一方、二次特徴の時間平均（= 遅延自己共分散）を使う `repr_mahalanobis` では非常に有効でした。
