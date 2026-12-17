@@ -91,6 +91,7 @@ reservoir/
 | DTS-ESN（多様な時間スケール） | `type: dts_esn`（`leak_min`, `leak_max`, `leak_distribution`: `loguniform`/`uniform`） | Tanaka et al., Phys. Rev. Research 4, L032014 (2022) |
 | NG-RC（次世代RC / 非線形ベクトル自己回帰） | `type: ngrc`（`delays`, `stride`, `order`, `include_constant`） | Gauthier et al., Nature Communications 12, 5564 (2021) |
 | IP（Intrinsic Plasticity, tanh 用） | ESN 系の `intrinsic_plasticity: true`（`ip_mean`, `ip_std`, `ip_lr`, `ip_epochs`, `ip_max_sequences`） | Schrauwen et al., Neurocomputing 71 (2008) |
+| Deep ESN（多層リザバー） | `type: deep_esn`（`n_layers`, 層毎リスト可: `n_units`/`spectral_radius`/`leak_rate`/`leak_min`/`leak_max`, `inter_scaling`, `layer_type`: `esn`/`dts_esn`, `output_layers`） | Gallicchio, Micheli, Pedrelli, Neurocomputing 268 (2017) |
 
 ## ベースライン結果（既定設定, seed=0）
 
@@ -144,3 +145,15 @@ IP は分類では改善しましたが、異常検知では他のハイパー�
 特に NAB のような単一でゆっくり変化するストリームでは、オンライン IP が **局所的な** 入力統計に追従して
 ゲインが過大（最大 2.5 倍程度）になります。IP の実効時定数は約 `1/ip_lr` ステップなので、ストリームでは
 `ip_lr` を小さく（≤1e-4）するのが安全です。IP の有無と `ip_lr` は Optuna の探索対象に含めます。
+
+### Deep ESN の結果（3層×100ユニット、合計300ユニット）
+
+| 設定 | JapaneseVowels acc | ECG5000 ROC-AUC | NAB ROC-AUC |
+|---|---|---|---|
+| leak 0.5, inter_scaling 1.0 | 0.981 | 0.942 | 0.804 |
+| leak [0.8, 0.4, 0.2]（上位層ほど遅い） | **0.986** | 0.903 | 0.805 |
+| DTS-ESN 層（leak_min 0.05） | 0.981 | **0.959** | 0.745 |
+| leak 0.5, inter_scaling 0.2 | 0.976 | 0.931 | **0.825** |
+
+同じ総ユニット数では、手動設定の Deep ESN は単層の ESN / DTS-ESN を上回りませんでした（ECG5000: 単層 DTS-ESN 0.980）。
+層数・層毎の漏れ率・層間スケールは相互作用が強いため、Optuna での同時最適化を前提とした機能です。
