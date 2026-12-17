@@ -48,7 +48,11 @@ class ESN(BaseReservoir):
     bias_scaling : scale of the neuron biases ``b``.
     density : connection density of ``W`` (for the random topology).
     input_density : fraction of non-zero input weights.
-    topology : name of the recurrent topology (see :mod:`topology`).
+    topology : recurrent topology: ``random`` or the deterministic ``dlr``,
+        ``dlrb``, ``scr``, ``crj`` (see :mod:`topology`).
+    topology_kwargs : extra topology arguments (``jump_size``, ``jump_ratio``
+        for ``crj``; ``feedback_ratio`` for ``dlrb``).
+    input_weights : ``uniform``, ``pi_sign`` or ``random_sign``.
     activation : ``"tanh"`` or ``"identity"``.
     include_input : concatenate the raw input ``u(t)`` to the output features.
     intrinsic_plasticity : adapt a per-neuron gain ``g`` and bias ``c`` of the
@@ -71,6 +75,8 @@ class ESN(BaseReservoir):
         density: float = 0.1,
         input_density: float = 1.0,
         topology: str = "random",
+        topology_kwargs: dict | None = None,
+        input_weights: str = "uniform",
         activation: str = "tanh",
         include_input: bool = False,
         intrinsic_plasticity: bool = False,
@@ -90,6 +96,8 @@ class ESN(BaseReservoir):
         self.density = density
         self.input_density = input_density
         self.topology = topology
+        self.topology_kwargs = topology_kwargs or {}
+        self.input_weights = input_weights
         self.activation = activation
         self.include_input = include_input
         self.intrinsic_plasticity = intrinsic_plasticity
@@ -105,7 +113,8 @@ class ESN(BaseReservoir):
 
     # ----------------------------------------------------------- weights
     def _topology_kwargs(self) -> dict:
-        return {"density": self.density} if self.topology == "random" else {}
+        kwargs = {"density": self.density} if self.topology == "random" else {}
+        return {**kwargs, **self.topology_kwargs}
 
     def _initialize(self, n_inputs: int) -> None:
         rng = check_rng(self.seed)
@@ -113,7 +122,7 @@ class ESN(BaseReservoir):
             self.n_units, rng, self.topology, self.spectral_radius, **self._topology_kwargs()
         )
         self.W_in_ = make_input_matrix(
-            self.n_units, n_inputs, rng, self.input_scaling, self.input_density
+            self.n_units, n_inputs, rng, self.input_scaling, self.input_density, self.input_weights
         )
         self.b_ = self.bias_scaling * rng.uniform(-1, 1, self.n_units)
         self._act = ACTIVATIONS[self.activation]
