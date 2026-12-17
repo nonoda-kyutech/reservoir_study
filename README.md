@@ -90,6 +90,7 @@ reservoir/
 | 漏れ率（Leaky-integrator ESN） | `esn` の `leak_rate`（スカラー or ニューロン毎の配列, 0<a≤1） | Jaeger et al., Neural Networks 20(3) (2007) |
 | DTS-ESN（多様な時間スケール） | `type: dts_esn`（`leak_min`, `leak_max`, `leak_distribution`: `loguniform`/`uniform`） | Tanaka et al., Phys. Rev. Research 4, L032014 (2022) |
 | NG-RC（次世代RC / 非線形ベクトル自己回帰） | `type: ngrc`（`delays`, `stride`, `order`, `include_constant`） | Gauthier et al., Nature Communications 12, 5564 (2021) |
+| IP（Intrinsic Plasticity, tanh 用） | ESN 系の `intrinsic_plasticity: true`（`ip_mean`, `ip_std`, `ip_lr`, `ip_epochs`, `ip_max_sequences`） | Schrauwen et al., Neurocomputing 71 (2008) |
 
 ## ベースライン結果（既定設定, seed=0）
 
@@ -129,3 +130,17 @@ reservoir/
 
 NG-RC の記憶長は `(delays-1)*stride` ステップに限られるため、1ステップ先予測誤差による異常検知は
 周期内の位置を必要とする ECG では弱い一方、二次特徴の時間平均（= 遅延自己共分散）を使う `repr_mahalanobis` では非常に有効でした。
+
+### IP の結果（`ip_epochs=3`, 他の設定は固定）
+
+| 設定 | JapaneseVowels acc | ECG5000 ROC-AUC (ESN a=0.5) | ECG5000 ROC-AUC (DTS-ESN) | NAB ROC-AUC (DTS-ESN) |
+|---|---|---|---|---|
+| IP なし | 0.986 | 0.973 | 0.980 | 0.865 |
+| IP (σ=0.2, η=1e-3) | **0.992** | 0.920 | 0.969 | 0.519 |
+| IP (σ=0.5, η=1e-3) | 0.989 | 0.943 | 0.958 | 0.499 |
+| IP (σ=0.2, η=1e-4, 1 epoch) | – | – | – | 0.825 |
+
+IP は分類では改善しましたが、異常検知では他のハイパーパラメータを固定したままだと悪化しました。
+特に NAB のような単一でゆっくり変化するストリームでは、オンライン IP が **局所的な** 入力統計に追従して
+ゲインが過大（最大 2.5 倍程度）になります。IP の実効時定数は約 `1/ip_lr` ステップなので、ストリームでは
+`ip_lr` を小さく（≤1e-4）するのが安全です。IP の有無と `ip_lr` は Optuna の探索対象に含めます。
