@@ -32,6 +32,10 @@ class ClassificationData:
     name: str = ""
 
 
+#: default tuning categories for ``nab_suite`` (31 series, 19 with validation anomalies)
+DEFAULT_NAB_SUITE = "realKnownCause,realAWSCloudwatch,realTraffic"
+
+
 def load_classification_data(source: str = "ucr", name: str = "JapaneseVowels", seed=0):
     if source == "ucr":
         X_tr, y_tr = load_ucr(name, "train")
@@ -55,7 +59,7 @@ def load_anomaly_data(
     if source == "synthetic":
         return make_anomaly(seed=seed)
     if source == "nab_suite":
-        return load_nab_suite(name or "realKnownCause", holdout=holdout)
+        return load_nab_suite(name or DEFAULT_NAB_SUITE, holdout=holdout)
     if source == "synthetic_stream":
         return make_anomaly_stream(seed=seed)
     if source == "synthetic_suite":

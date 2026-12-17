@@ -10,8 +10,7 @@ Examples::
     # Optuna hyper-parameter optimisation, then evaluation of the best config
     python -m reservoir optimize classify --dataset JapaneseVowels --n-trials 100
     # NAB: tune on several series (macro-averaged validation metric), keep others held out
-    python -m reservoir optimize anomaly --source nab_suite --dataset realKnownCause \
-        --holdout realAdExchange --n-trials 60
+    python -m reservoir optimize anomaly --source nab_suite --holdout realAdExchange --n-trials 60
     python -m reservoir optimize anomaly --source ucr --dataset ECG5000 \
         --reservoirs esn,dts_esn --metric pr_auc --save-config results/best.json
 """
@@ -29,7 +28,7 @@ from .factory import DEFAULT_CLASSIFIER_CONFIG, DEFAULT_DETECTOR_CONFIG, merge_c
 
 DATASET_HELP = (
     "UCR dataset (default ECG5000), NAB series path for --source nab, or for --source nab_suite "
-    "comma separated NAB categories/series used for tuning (default realKnownCause)"
+    "comma separated NAB categories/series used for tuning (default realKnownCause,realAWSCloudwatch,realTraffic)"
 )
 HOLDOUT_HELP = "nab_suite only: NAB categories/series held out from tuning (e.g. realAdExchange)"
 
