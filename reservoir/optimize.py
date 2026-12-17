@@ -26,8 +26,8 @@ from typing import Callable, Sequence
 import numpy as np
 from sklearn.model_selection import StratifiedKFold
 
-from .data import AnomalyDataset, AnomalyStream
-from .experiments import ClassificationData
+from .data import AnomalyDataset, AnomalyStream, StreamSuite
+from .experiments import ClassificationData, fit_score_stream
 from .factory import build_classifier, build_detector, merge_config
 from .metrics import anomaly_report, classification_report
 from .reservoirs import RESERVOIRS
@@ -205,6 +205,14 @@ def _set_default_seed(config: dict, seed: int) -> None:
         res.setdefault("seed", seed)
 
 
+def _min_train_length(data) -> int:
+    if isinstance(data, StreamSuite):
+        return min(_min_train_length(s) for s in data.tuning_streams())
+    if isinstance(data, AnomalyStream):
+        return min(len(x) for x in data.normal_train_segments())
+    return min(len(x) for x in data.X_train)
+
+
 def _sample_config(trial, task, space, fixed, data=None):
     kinds = list(space.reservoir_types)
     kind = trial.suggest_categorical("reservoir_type", kinds) if len(kinds) > 1 else kinds[0]
@@ -215,7 +223,7 @@ def _sample_config(trial, task, space, fixed, data=None):
             res = {"type": "bidirectional", "reservoir": res}
         config = {"reservoir": res, "model": suggest_classifier_model(trial, kind, space)}
     else:
-        stream = isinstance(data, AnomalyStream)
+        stream = isinstance(data, (AnomalyStream, StreamSuite))
         res = suggest_reservoir(trial, kind, space, "anomaly_timestep")
         bidir = (
             not stream and space.bidirectional and kind != "ngrc"
@@ -224,8 +232,7 @@ def _sample_config(trial, task, space, fixed, data=None):
         if bidir:
             res.pop("include_input", None)
             res = {"type": "bidirectional", "reservoir": res}
-        min_length = (min(len(x) for x in data.normal_train_segments()) if stream
-                      else min(len(x) for x in data.X_train))
+        min_length = _min_train_length(data)
         model = suggest_detector_model(trial, kind, space, stream, min_length, not bidir, _ngrc_warmup(res))
         config = {"reservoir": res, "model": model}
     return _apply_fixed(config, fixed or {})
@@ -300,40 +307,62 @@ def classification_objective(
     return objective
 
 
+def _val_metric(labels: np.ndarray, scores: np.ndarray, metric: str) -> float:
+    if not np.isfinite(scores).any():
+        raise optuna.TrialPruned("no finite scores")
+    value = anomaly_report(labels, scores).get(metric)
+    if value is None or not math.isfinite(value):
+        raise optuna.TrialPruned("metric undefined on the validation split")
+    return float(value)
+
+
 def anomaly_objective(
-    data: AnomalyDataset | AnomalyStream,
+    data: AnomalyDataset | AnomalyStream | StreamSuite,
     space: SearchSpace | None = None,
     metric: str = "roc_auc",
     fixed: dict | None = None,
     seed: int = 0,
 ) -> Callable:
-    """Objective: fit on normal data, maximise ``metric`` on the labelled validation split."""
+    """Objective: fit on normal data, maximise ``metric`` on the labelled validation split.
+
+    For a :class:`StreamSuite` one model per tuning series is fitted with the
+    sampled hyper-parameters and the objective is the macro average of the
+    validation metric over the series whose validation segment contains an
+    anomaly. The running average is reported after every series so that
+    unpromising trials are pruned early. Held-out series are never touched.
+    """
     _require_optuna()
     space = space or SearchSpace()
-    stream = isinstance(data, AnomalyStream)
+    if isinstance(data, StreamSuite):
+        streams = data.tuning_streams()
+        if not streams:
+            raise ValueError("no tuning series has an anomaly in its validation segment")
+    else:
+        streams = [data] if isinstance(data, AnomalyStream) else None
 
     def objective(trial):
         config = _sample_config(trial, "anomaly", space, fixed, data)
         _set_default_seed(config, seed)
         trial.set_user_attr("config", config)
         try:
-            det = build_detector(config)
-            if stream:
-                det.fit(data.normal_train_segments())
-                scores = det.score_stream(data.values)
-                val = data.segment("val")
-                labels, scores = data.labels[val], scores[val]
-            else:
+            if streams is None:
+                det = build_detector(config)
                 det.fit(data.X_train)
-                labels, scores = data.y_val, det.score_samples(data.X_val)
+                return _val_metric(data.y_val, det.score_samples(data.X_val), metric)
+            values = []
+            for i, stream in enumerate(streams):
+                _, scores = fit_score_stream(config, stream)
+                val = stream.segment("val")
+                values.append(_val_metric(stream.labels[val], scores[val], metric))
+                if len(streams) > 1:
+                    trial.report(float(np.mean(values)), i)
+                    if trial.should_prune():
+                        raise optuna.TrialPruned()
+            if len(streams) > 1:
+                trial.set_user_attr("per_series", dict(zip((s.name for s in streams), values)))
+            return float(np.mean(values))
         except (ValueError, np.linalg.LinAlgError, FloatingPointError) as exc:
             raise optuna.TrialPruned(f"invalid configuration: {exc}") from exc
-        if not np.isfinite(scores).any():
-            raise optuna.TrialPruned("no finite scores")
-        value = anomaly_report(labels, scores).get(metric)
-        if value is None or not math.isfinite(value):
-            raise optuna.TrialPruned("metric undefined on the validation split")
-        return float(value)
 
     return objective
 

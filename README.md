@@ -16,7 +16,7 @@ python -m pytest                      # テスト
 |---|---|---|
 | 分類 | UCR/UEA アーカイブ（既定: `JapaneseVowels`、12次元・可変長・9クラス） | timeseriesclassification.com |
 | 異常検知（系列単位） | UCR データを一クラス問題に変換（既定: `ECG5000`、多数派クラス=正常） | 同上 |
-| 異常検知（ストリーム） | NAB（既定: `realKnownCause/machine_temperature_system_failure.csv`） | github.com/numenta/NAB |
+| 異常検知（ストリーム） | NAB 単一系列（既定: `realKnownCause/machine_temperature_system_failure.csv`）または複数系列スイート（`--source nab_suite`） | github.com/numenta/NAB |
 | 動作確認 | 合成データ（波形分類 / 異常注入） | ローカル生成 |
 
 ## 使い方
@@ -30,7 +30,10 @@ python -m reservoir classify --dataset JapaneseVowels
 # 異常検知: ECG5000 の正常クラスのみで学習し、テストで評価
 python -m reservoir anomaly --source ucr --dataset ECG5000
 
-# 異常検知: NAB ストリーム、設定の上書き
+# 異常検知: NAB 複数系列（既定: realKnownCause+realAWSCloudwatch+realTraffic の31系列、realAdExchange 6系列はホールドアウト）
+python -m reservoir anomaly --source nab_suite --holdout realAdExchange
+
+# 異常検知: NAB 単一ストリーム、設定の上書き
 python -m reservoir anomaly --source nab --set reservoir.n_units=500 --set model.smooth_window=20
 
 # JSON 設定ファイルを使う / 結果を保存
@@ -46,6 +49,9 @@ python -m reservoir optimize classify --dataset JapaneseVowels --n-trials 100
 # 異常検知: 正常データのみで学習し、ラベル付き検証データの PR-AUC を最大化
 python -m reservoir optimize anomaly --source ucr --dataset ECG5000 \
     --metric pr_auc --reservoirs esn,dts_esn --save-config results/best_ecg.json
+
+# NAB: 複数系列の検証指標の系列平均で選択（単一系列への過適合を防ぐ）
+python -m reservoir optimize anomaly --source nab_suite --holdout realAdExchange --n-trials 60
 
 # 探索の制限・固定、途中再開可能なストレージ
 python -m reservoir optimize anomaly --source nab --units 200,300 --no-ip \
@@ -113,6 +119,13 @@ reservoir/
   ただし学習区間内にラベル付き異常窓がある系列もあるため（machine_temperature では学習区間の16.7%）、
   学習には異常窓を除いた連続した正常区間（`AnomalyStream.normal_train_segments()`）のみを用います。
   スコアは連続したストリーム全体に対して計算します。
+* **NAB 複数系列スイート**（`--source nab_suite`）: 系列ごとに同じハイパーパラメータで別々のモデルを学習し、
+  指標は系列ごとに計算してから **系列平均（マクロ平均）** します。
+  * チューニング系列（`--dataset`、既定 `realKnownCause,realAWSCloudwatch,realTraffic` の31系列）: 検証区間で選択（検証区間に異常がない系列は目的関数から除外）、テスト区間で評価。
+  * ホールドアウト系列（`--holdout`）: 最適化には一切使わず、学習区間以降の全体を評価。閾値は正常学習データのスコア分位点のみで決め、
+    評価部分のラベルは使いません（学習区間のラベルは他の系列と同様に、異常窓を学習データから除くためだけに使用）。
+  * カテゴリ名（`realKnownCause`, `realAWSCloudwatch`, `realAdExchange`, `realTraffic`, `realTweets`）と
+    個別系列（`realKnownCause/nyc_taxi.csv`）をカンマ区切りで混在指定できます。
 
 ## 実装済みのリザバー機能
 
@@ -227,9 +240,8 @@ IP は分類では改善しましたが、異常検知では他のハイパー�
 | ECG5000 異常検知 | 40 | 検証 ROC-AUC 0.9985 | **ROC-AUC 0.993 / PR-AUC 0.985 / F1 0.968** | 双方向 ESN（CRJ + π 符号入力 + IP, leak 0.27）+ `repr_mahalanobis` |
 | NAB machine_temperature | 60 | 検証 ROC-AUC 0.993 | ROC-AUC 0.721 | DTS-ESN（SCR）+ `state_mahalanobis` |
 
-**NAB での注意点**: 検証区間に異常窓が **1 つ** しかないため、Optuna はその 1 事象に過適合し、
-手動設定（DTS-ESN leak_min=0.05: テスト ROC-AUC **0.892**）よりテスト性能が低くなりました。
-単一系列の NAB でハイパーパラメータを選ぶ場合は、複数系列での検証や探索空間の制限（`--reservoirs`, `--fix`）を推奨します。
+**NAB での注意点**: 単一系列（machine_temperature）では検証区間に異常窓が **1 つ** しかないため、Optuna はその 1 事象に過適合し、
+手動設定（DTS-ESN leak_min=0.05: テスト ROC-AUC **0.892**）よりテスト性能が低くなりました。→ 下記「NAB 複数系列での検証」で対処。
 
 ### NAB: 学習区間から異常窓を除外した後の結果（`smooth_window=20`）
 
@@ -241,3 +253,29 @@ IP は分類では改善しましたが、異常検知では他のハイパー�
 | NG-RC k=4, s=1 | 0.774 | 0.764 / 0.828 |
 
 （上の各機能の節にある NAB の数値は修正前の学習データによるものです。）
+
+## NAB 複数系列での検証（`--source nab_suite`）
+
+単一系列の検証区間は異常が 0〜2 事象しかなく、ハイパーパラメータ選択の目的関数として不安定です。
+そこで複数系列の検証指標の **系列平均** を目的関数にし、さらに最適化に一切使わない **ホールドアウト系列**（別カテゴリ）で汎化を確認しました。
+数値はすべて系列平均の ROC-AUC（ホールドアウト = realAdExchange 6系列）。
+
+| Optuna のチューニング系列 | 試行（完了/枝刈り） | 検証 → テスト（差） | ホールドアウト |
+|---|---|---|---|
+| 1系列（machine_temperature, 旧方式） | 60 / 0 | 0.993 → 0.721（自系列）、7系列テストでは 0.597 | 0.357 |
+| 7系列（realKnownCause） | 71 / 79 | 0.841 → 0.722（0.12） | 0.411 |
+| **31系列（既定: realKnownCause + realAWSCloudwatch + realTraffic）** | 18 / 42 | **0.720 → 0.659（0.06）** | **0.542** |
+
+同じ31系列スイートでの手動設定（`smooth_window=20`）:
+
+| 設定 | 検証 | テスト | ホールドアウト |
+|---|---|---|---|
+| ESN（既定） | 0.577 | 0.614 | **0.629** |
+| ESN leak 0.5 | 0.625 | 0.626 | **0.648** |
+| DTS-ESN leak_min 0.05 | 0.637 | 0.658 | 0.614 |
+| 7系列で選んだ Optuna 設定 | 0.571 | 0.521 | 0.411 |
+
+* チューニング系列を増やすほど検証→テストの差が縮み（0.12 → 0.06）、31系列では Optuna 設定がテスト区間で最良の手動設定と同等になりました。
+* 一方、別カテゴリ（広告取引の CPC/CPM 系列）への転移では、単純な ESN の方が良い結果でした。
+  カテゴリ間で最適なハイパーパラメータが大きく異なるため、実運用では **対象と同種の系列でチューニングする** ことを推奨します。
+* 7系列で選んだ設定が31系列のテストで 0.521 に落ちることからも、少数系列でのチューニングは依然として過適合しやすいと言えます。
