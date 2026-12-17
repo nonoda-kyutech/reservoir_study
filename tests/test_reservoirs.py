@@ -37,3 +37,32 @@ def test_echo_state_property(rng):
     a = esn.fit_transform([u])[0]
     b = esn.transform([np.vstack([prefix, u])])[0][30:]
     assert np.abs(a[-1] - b[-1]).max() < 1e-6
+
+
+def test_leak_rate_one_equals_standard_esn(rng):
+    x = [rng.normal(size=(15, 2))]
+    a = ESN(n_units=30, seed=0).fit_transform(x)[0]
+    b = ESN(n_units=30, leak_rate=1.0, seed=0).fit_transform(x)[0]
+    np.testing.assert_allclose(a, b)
+
+
+def test_leaky_integration_matches_formula(rng):
+    esn = ESN(n_units=20, leak_rate=0.3, seed=0)
+    u = rng.normal(size=(5, 1))
+    out = esn.fit_transform([u])[0]
+    h = np.zeros(20)
+    for t in range(5):
+        h = 0.7 * h + 0.3 * np.tanh(esn.W_in_ @ u[t] + esn.W_ @ h + esn.b_)
+    np.testing.assert_allclose(out[-1], h, atol=1e-12)
+
+
+def test_small_leak_rate_slows_dynamics(rng):
+    u = [rng.normal(size=(300, 1))]
+    fast = ESN(n_units=50, leak_rate=1.0, seed=0).fit_transform(u)[0]
+    slow = ESN(n_units=50, leak_rate=0.05, seed=0).fit_transform(u)[0]
+    assert np.abs(np.diff(slow, axis=0)).mean() < np.abs(np.diff(fast, axis=0)).mean() / 5
+
+
+def test_invalid_leak_rate():
+    with pytest.raises(ValueError):
+        ESN(n_units=10, leak_rate=0.0).fit([np.zeros((3, 1))])

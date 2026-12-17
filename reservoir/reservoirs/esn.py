@@ -1,13 +1,20 @@
 """Echo State Network (Jaeger, 2001).
 
-State update::
+Leaky-integrator state update::
 
-    h(t) = f(W_in u(t) + W h(t-1) + b)
+    h(t) = (1 - a) h(t-1) + a f(W_in u(t) + W h(t-1) + b)
+
+``a`` is the leak rate (``a = 1`` gives the standard ESN). Small leak rates
+slow the reservoir dynamics down, which lengthens its memory and matches the
+reservoir timescale to that of the input.
 
 References
 ----------
 H. Jaeger, "The 'echo state' approach to analysing and training recurrent neural
 networks", GMD Report 148 (2001).
+H. Jaeger, M. Lukoševičius, D. Popovici, U. Siewert, "Optimization and
+applications of echo state networks with leaky-integrator neurons", Neural
+Networks 20(3), 335-352 (2007).
 M. Lukoševičius, "A practical guide to applying echo state networks", Neural
 Networks: Tricks of the Trade (2012).
 """
@@ -27,12 +34,13 @@ ACTIVATIONS = {
 
 
 class ESN(BaseReservoir):
-    """Standard echo state network reservoir.
+    """(Leaky-integrator) echo state network reservoir.
 
     Parameters
     ----------
     n_units : number of reservoir neurons.
     spectral_radius : spectral radius of the recurrent matrix ``W``.
+    leak_rate : leak rate ``a`` in (0, 1]; scalar or per-neuron array.
     input_scaling : scale of the input weights ``W_in``.
     bias_scaling : scale of the neuron biases ``b``.
     density : connection density of ``W`` (for the random topology).
@@ -46,6 +54,7 @@ class ESN(BaseReservoir):
         self,
         n_units: int = 300,
         spectral_radius: float = 0.9,
+        leak_rate: float = 1.0,
         input_scaling: float = 1.0,
         bias_scaling: float = 0.0,
         density: float = 0.1,
@@ -58,6 +67,7 @@ class ESN(BaseReservoir):
         super().__init__(seed)
         self.n_units = int(n_units)
         self.spectral_radius = spectral_radius
+        self.leak_rate = leak_rate
         self.input_scaling = input_scaling
         self.bias_scaling = bias_scaling
         self.density = density
@@ -84,6 +94,14 @@ class ESN(BaseReservoir):
         )
         self.b_ = self.bias_scaling * rng.uniform(-1, 1, self.n_units)
         self._act = ACTIVATIONS[self.activation]
+        self.leak_ = self._leak_rates(rng)
+
+    def _leak_rates(self, rng: np.random.Generator) -> np.ndarray:
+        """Per-neuron leak rates (broadcast from a scalar by default)."""
+        leak = np.broadcast_to(np.asarray(self.leak_rate, dtype=float), (self.n_units,)).copy()
+        if np.any(leak <= 0) or np.any(leak > 1):
+            raise ValueError("leak rates must lie in (0, 1]")
+        return leak
 
     # ---------------------------------------------------------- dynamics
     def _activate(self, pre: np.ndarray) -> np.ndarray:
@@ -91,7 +109,7 @@ class ESN(BaseReservoir):
 
     def _update(self, h: np.ndarray, pre: np.ndarray) -> np.ndarray:
         """Return the next state given the previous state and pre-activation."""
-        return self._activate(pre)
+        return (1.0 - self.leak_) * h + self.leak_ * self._activate(pre)
 
     def _run(self, Xp: np.ndarray, lengths: np.ndarray) -> np.ndarray:
         N, T, _ = Xp.shape
