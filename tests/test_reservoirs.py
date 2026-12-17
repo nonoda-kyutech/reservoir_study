@@ -66,3 +66,22 @@ def test_small_leak_rate_slows_dynamics(rng):
 def test_invalid_leak_rate():
     with pytest.raises(ValueError):
         ESN(n_units=10, leak_rate=0.0).fit([np.zeros((3, 1))])
+
+
+def test_dts_esn_leak_distribution():
+    from reservoir.reservoirs import DTSESN
+
+    esn = DTSESN(n_units=2000, leak_min=0.001, leak_max=1.0, seed=0).fit([np.zeros((2, 1))])
+    assert esn.leak_.min() >= 0.001 and esn.leak_.max() <= 1.0
+    # log-uniform: each decade holds about a third of the neurons
+    counts = np.histogram(np.log10(esn.leak_), bins=[-3, -2, -1, 0])[0]
+    assert np.all(np.abs(counts / 2000 - 1 / 3) < 0.05)
+    assert esn.timescales.max() > 100
+
+
+def test_dts_esn_via_factory(rng):
+    res = build_reservoir({"type": "dts_esn", "n_units": 40, "leak_min": 0.05, "seed": 0})
+    out = res.fit_transform([rng.normal(size=(12, 2))])[0]
+    assert out.shape == (12, 40)
+    with pytest.raises(ValueError):
+        build_reservoir({"type": "dts_esn", "leak_min": 0.5, "leak_max": 0.1})
